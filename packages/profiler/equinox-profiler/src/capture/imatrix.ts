@@ -29,7 +29,20 @@ export function parseImatrixDat(buffer: Buffer | Uint8Array): ImatrixRecord[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const out: ImatrixRecord[] = []
   let offset = 0
-  while (offset < bytes.length) {
+  let expectedCount: number | null = null
+  // Real llama-imatrix --output-format dat files start with a 4-byte int32
+  // entry count before the first [nameLength][name] record (and end with
+  // m_last_call + dataset path after those entries); headerless buffers have
+  // ASCII name bytes at offset 4..7 (not a small positive int32).
+  if (bytes.length >= 8) {
+    const maybeCount = view.getInt32(0, true)
+    const nextNameLen = view.getInt32(4, true)
+    if (maybeCount > 0 && nextNameLen > 0 && nextNameLen <= 256 && 8 + nextNameLen <= bytes.length) {
+      expectedCount = maybeCount
+      offset = 4
+    }
+  }
+  while (offset < bytes.length && (expectedCount === null || out.length < expectedCount)) {
     if (offset + 4 > bytes.length) throw new Error(`imatrix .dat truncated at name-length (offset ${offset})`)
     const nameLen = view.getInt32(offset, true)
     offset += 4

@@ -201,10 +201,13 @@ async function askForReply(client: ModelClient, probe: Probe): Promise<string> {
 }
 
 async function askForToolCall(client: ModelClient, probe: Probe, instruction: string): Promise<string> {
+  const probeSystem = probe.messages.filter(m => m.role === 'system').map(m => m.content)
+  const nonSystem = probe.messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: m.content }))
+  const systemContent = [TOOL_FLOW_SYSTEM, ...probeSystem].join('\n\n')
   const result = await client.chat(
     [
-      { role: 'system', content: TOOL_FLOW_SYSTEM },
-      ...probe.messages.map(m => ({ role: m.role, content: m.content })),
+      { role: 'system', content: systemContent },
+      ...nonSystem,
       { role: 'user', content: instruction },
     ],
     { temperature: 0.0, maxTokens: 300 },

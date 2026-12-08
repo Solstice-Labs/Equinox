@@ -2,25 +2,33 @@
 set -euo pipefail
 
 # Ubuntu's package transaction scans the hosted image's full dpkg database and
-# runs post-install hooks. CI needs only the signed-archive payload, so pin and
-# verify that payload before extracting it into the ephemeral runner directory.
-readonly BUBBLEWRAP_VERSION='0.9.0-1ubuntu0.1'
-readonly BUBBLEWRAP_SHA256='1b506492bd9c7fd0cdb4f02ac822f1d3e336b0aead5113c1239baf8db5db562a'
-readonly BUBBLEWRAP_URL="https://archive.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_${BUBBLEWRAP_VERSION}_amd64.deb"
+# runs post-install hooks. CI needs only the signed-archive payload, so fetch the
+# current signed package via apt-get download (which verifies Release.gpg and
+# package hashes without hardcoding a transient pool filename) and extract it
+# into the ephemeral runner directory.
 
 : "${RUNNER_TEMP:?prepare-ci-bubblewrap requires RUNNER_TEMP}"
 : "${GITHUB_PATH:?prepare-ci-bubblewrap requires GITHUB_PATH}"
 
-if [[ "$(uname -s)" != 'Linux' || "$(uname -m)" != 'x86_64' ]]; then
-  echo 'prepare-ci-bubblewrap supports only Linux x86_64 hosted runners' >&2
+if [[ "$(uname -s)" != 'Linux' ]]; then
+  echo 'prepare-ci-bubblewrap supports only Linux hosted runners' >&2
   exit 1
 fi
 
-archive="${RUNNER_TEMP}/bubblewrap_${BUBBLEWRAP_VERSION}_amd64.deb"
 root="${RUNNER_TEMP}/dsh-bubblewrap"
 
-curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output "$archive" "$BUBBLEWRAP_URL"
-printf '%s  %s\n' "$BUBBLEWRAP_SHA256" "$archive" | sha256sum --check --status
+sudo apt-get update -qq
+rm -f "${RUNNER_TEMP}"/bubblewrap_*.deb
+(
+  cd "$RUNNER_TEMP"
+  apt-get download bubblewrap
+)
+archive="$(find "$RUNNER_TEMP" -maxdepth 1 -name 'bubblewrap_*.deb' | head -n 1)"
+if [[ -z "$archive" || ! -f "$archive" ]]; then
+  echo 'prepare-ci-bubblewrap: failed to download bubblewrap .deb' >&2
+  exit 1
+fi
+
 mkdir -p "$root"
 dpkg-deb --extract "$archive" "$root"
 printf '%s\n' "$root/usr/bin" >> "$GITHUB_PATH"
